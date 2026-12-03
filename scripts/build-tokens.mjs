@@ -48,7 +48,7 @@ function shadowLayer(layer) {
     const cssVar = toCssName(layer.colorToken);
     if (
       (layer.colorToken === 'color_brand_primary' || layer.colorToken === 'color_accent_primary')
-      && (layer.opacity === 35 || layer.opacity === 20)
+      && layer.opacity < 100
     ) {
       return `0px ${layer.y}px ${layer.blur}px ${layer.spread}px color-mix(in srgb, var(${cssVar}) ${layer.opacity}%, transparent)`;
     }
@@ -100,9 +100,11 @@ for (const key of sortKeys(tokens.space.primitives)) {
 lines.push('');
 lines.push('  /* Breakpoint primitives — exposed as tokens so layout primitives reference');
 lines.push('     them through `var(--breakpoint-*)` instead of hardcoding pixel values. */');
-lines.push('  --breakpoint-mobile-max: 767px;');
-lines.push('  --breakpoint-tablet-max: 1439px;');
-lines.push('  --breakpoint-desktop:    1440px;');
+  lines.push('  --breakpoint-mobile-max: 767px;');
+  lines.push('  --breakpoint-tablet-max: 1439px;');
+  lines.push('  --breakpoint-desktop:    1440px;');
+  const dashboardMin = tokens.layout?.dashboard?.breakpoint?.min ?? 1180;
+  lines.push(`  --breakpoint-dashboard:  ${dashboardMin}px;`);
 
 lines.push('');
 lines.push('  /* Space semantic */');
@@ -225,13 +227,12 @@ if (tokens.industrial && typeof tokens.industrial === 'object') {
   for (const key of sortKeys(tokens.industrial)) {
     lines.push(`  ${toCssName(key)}: ${tokens.industrial[key]};`);
   }
-  lines.push('  --effect-divider-gradient: linear-gradient(90deg, transparent, rgba(232, 154, 24, 0.4), transparent);');
 }
 
 lines.push('}');
 lines.push('');
 
-function emitThemeBlock(selector, mode, includeEffects, effectMode = 'light') {
+function emitThemeBlock(selector, mode, includeEffects, effectMode = 'light', overrides = null) {
   lines.push(selector);
   const entries = {};
   for (const key of sortKeys(semantic.light)) {
@@ -317,6 +318,14 @@ function emitThemeBlock(selector, mode, includeEffects, effectMode = 'light') {
     }
   }
 
+  if (overrides && typeof overrides === 'object') {
+    lines.push('');
+    lines.push('  /* Product theme overrides */');
+    for (const key of sortKeys(overrides)) {
+      lines.push(`  ${toCssName(key)}: ${overrides[key]};`);
+    }
+  }
+
   lines.push('}');
   lines.push('');
 }
@@ -325,7 +334,7 @@ emitThemeBlock(':root,\n[data-theme="light"] {', 'light', true, 'light');
 emitThemeBlock('[data-theme="dark"] {', 'dark', true, 'dark');
 
 lines.push('@media (prefers-color-scheme: dark) {');
-lines.push('  :root:not([data-theme="light"]) {');
+lines.push('  :root:not([data-theme="light"]):not([data-theme^="digpick-"]) {');
 const darkEntries = {};
 for (const key of sortKeys(semantic.dark)) {
   darkEntries[key] = resolveColorRef(primitives, semantic.dark[key]);
@@ -334,6 +343,13 @@ emitBlock(lines, '    ', darkEntries);
 lines.push('  }');
 lines.push('}');
 lines.push('');
+
+const productThemes = tokens.productThemes ?? {};
+for (const name of sortKeys(productThemes)) {
+  const theme = productThemes[name];
+  const base = theme?.base === 'dark' ? 'dark' : 'light';
+  emitThemeBlock(`[data-theme="${name}"] {`, base, true, base, theme?.overrides ?? {});
+}
 
 fs.writeFileSync(OUT_PATH, lines.join('\n'), 'utf8');
 console.log(`[tokens:build] Wrote ${OUT_PATH}`);
